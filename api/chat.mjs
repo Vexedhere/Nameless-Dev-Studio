@@ -30,6 +30,7 @@ function safeProviderError(status) {
   if (status === 401 || status === 403) return "The AI provider rejected the API key. Check the server environment variable.";
   if (status === 429) return "The AI provider is rate-limiting requests or the account quota is exhausted. Try again shortly.";
   if (status === 400) return "The AI provider rejected this request. Check the selected model and message.";
+  if (status === 404) return "Gemini model not found or unavailable to this API project. Use GEMINI_MODEL=gemini-3.5-flash-lite in Vercel.";
   if (status >= 500) return "The AI provider is temporarily unavailable. Try again shortly.";
   return `AI provider request failed (${status}).`;
 }
@@ -157,7 +158,7 @@ export default async function handler(req, res) {
       if (!apiKey) return json(res, 503, { error: "Gemini is not configured. Add GEMINI_API_KEY in Vercel Environment Variables." });
 
       data = await fetchProvider(
-        `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(process.env.GEMINI_MODEL || "gemini-2.5-flash")}:generateContent`,
+        `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(process.env.GEMINI_MODEL || "gemini-3.5-flash-lite")}:generateContent`,
         { "x-goog-api-key": apiKey },
         {
           systemInstruction: { parts: [{ text: system }] },
