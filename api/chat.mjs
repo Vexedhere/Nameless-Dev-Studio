@@ -4,9 +4,6 @@ export default async function handler(req,res){
  res.setHeader('Cache-Control','no-store');
  const send=(s,d)=>res.status(s).json(d);
  if(req.method!=='POST')return send(405,{error:'Method not allowed'});
- const secret=process.env.STUDIO_PASSWORD;
- if(!secret)return send(503,{error:'Configure STUDIO_PASSWORD in Vercel first.'});
- if(!timingSafeEqual(hash(String(req.headers['x-studio-password']||'')),hash(secret)))return send(401,{error:'Incorrect workspace password.'});
  try{
  const {agent,messages,names}=req.body||{};
  if(agent==='status')return send(200,{openai:!!process.env.OPENAI_API_KEY,gemini:!!process.env.GEMINI_API_KEY});
