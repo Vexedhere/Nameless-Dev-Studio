@@ -213,26 +213,23 @@ const server = http.createServer(async (req, res) => {
     if (req.method === 'POST' && path === '/api/build') {
       const { prompt } = await readJson(req);
       if (typeof prompt !== 'string' || !prompt.trim()) return send(res, 400, { error: 'Enter a project brief.' });
-      if (!process.env.OPENAI_API_KEY || !process.env.GEMINI_API_KEY) {
-        return send(res, 503, { error: 'Set both API keys in server environment variables.' });
+      if (!process.env.GEMINI_API_KEY) {
+        return send(res, 503, { error: 'Set GEMINI_API_KEY in Vercel Environment Variables.' });
       }
 
-      const model = process.env.OPENAI_MODEL || 'gpt-4.1-mini';
+      const model = process.env.GEMINI_BACKEND_MODEL || process.env.GEMINI_MODEL || 'gemini-3.5-flash-lite';
       const geminiModel = process.env.GEMINI_MODEL || 'gemini-2.5-flash';
       const format = 'Return only JSON: {"files":[{"path":"relative/path","content":"complete file contents"}],"summary":"short summary"}. No markdown fences.';
-      const openai = await providerRequest(
-        'https://api.openai.com/v1/chat/completions',
-        { Authorization: `Bearer ${process.env.OPENAI_API_KEY}` },
+      const backendResponse = await providerRequest(
+        `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`,
+        { 'x-goog-api-key': process.env.GEMINI_API_KEY },
         {
-          model,
-          messages: [
-            { role: 'system', content: 'You are the backend developer. Produce a small Node.js backend and API contract for the requested app. ' + format },
-            { role: 'user', content: prompt },
-          ],
-          response_format: { type: 'json_object' },
+          systemInstruction: { parts: [{ text: 'You are the backend developer. Produce a small Node.js backend and API contract for the requested app. ' + format }] },
+          contents: [{ role: 'user', parts: [{ text: prompt }] }],
+          generationConfig: { responseMimeType: 'application/json', temperature: 0.2, maxOutputTokens: 5_000 },
         },
       );
-      const backendText = openai.choices?.[0]?.message?.content || '';
+      const backendText = backendResponse.candidates?.[0]?.content?.parts?.map((part) => part?.text || '').join('') || '';
       const backendData = JSON.parse(backendText.replace(/^```(?:json)?\s*/, '').replace(/\s*```$/, ''));
       if (!Array.isArray(backendData.files) || !backendData.files.length) throw new Error('Backend agent returned no files.');
       const backendFiles = backendData.files.map((file) => {
