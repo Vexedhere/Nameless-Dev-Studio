@@ -445,4 +445,5 @@ $('githubForm').addEventListener('submit',async e=>{
   } catch(err) { log('GitHub push failed: '+err.message); }
   finally { $('githubToken').value=''; }
 });
+$('showPreview').onclick = showIdePreview;
 renderIdeTree(); saveIde();
