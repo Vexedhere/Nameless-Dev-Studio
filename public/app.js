@@ -3,8 +3,6 @@ const state = {
   busy: false,
   messages: [],
   names: { gpt: 'ChatGPT', gemini: 'Gemini' },
-  openRouterKey: '',
-  model: localStorage.getItem('nameless-or-model') || 'openai/gpt-4o',
   sessions: [],
   backend: '',
   frontend: '',
@@ -31,7 +29,7 @@ function setAgentState(agent, status, text) {
 function updateNames() {
   $('sideGpt').textContent = $('cardGpt').textContent = state.names.gpt;
   $('sideGemini').textContent = $('cardGemini').textContent = state.names.gemini;
-  $('gModel').textContent = 'OpenRouter · ' + state.model;
+  $('gModel').textContent = 'Google Gemini · Backend';
 }
 function setBusy(value) {
   state.busy = value;
@@ -58,8 +56,6 @@ async function api(payload) {
     body: JSON.stringify({
       ...payload,
       names: state.names,
-      apiKey: payload.agent === 'gpt' ? state.openRouterKey : undefined,
-      model: payload.agent === 'gpt' ? state.model : undefined,
     }),
   });
   const data = await response.json().catch(() => ({}));
@@ -94,8 +90,8 @@ function bubble(speaker, content, kind = 'user', meta = '') {
 }
 function showStatus() {
   api({ agent: 'status', messages: [] }).then((s) => {
-    const ready = Boolean(s.openrouter || state.openRouterKey) && Boolean(s.gemini);
-    $('status').innerHTML = '<i></i><span>' + (ready ? 'Both engines configured' : !s.gemini ? 'Gemini key missing' : 'OpenRouter key needed') + '</span>';
+    const ready = Boolean(s.backend) && Boolean(s.gemini);
+    $('status').innerHTML = '<i></i><span>' + (ready ? 'Both teammates connected · Google Gemini' : 'Gemini API key missing') + '</span>';
     $('geminiConfigured').textContent = s.gemini ? 'CONNECTED' : 'NOT SET';
     $('geminiConfigured').className = s.gemini ? 'configured' : 'not-configured';
   }).catch(() => {
@@ -186,8 +182,6 @@ $('message').addEventListener('keydown', (e) => {
 function openSettings() {
   $('gname').value = state.names.gpt;
   $('mname').value = state.names.gemini;
-  $('orKey').value = '';
-  $('orModel').value = state.model;
   $('settingsDialog').showModal();
 }
 $('settings').onclick = $('topSettings').onclick = $('renameAgents').onclick = openSettings;
@@ -196,16 +190,10 @@ $('settingsForm').addEventListener('submit', (e) => {
   e.preventDefault();
   state.names.gpt = $('gname').value.trim() || 'ChatGPT';
   state.names.gemini = $('mname').value.trim() || 'Gemini';
-  if ($('orKey').value.trim()) state.openRouterKey = $('orKey').value.trim();
-  state.model = $('orModel').value.trim() || 'openai/gpt-4o';
   localStorage.setItem('nameless-agent-names', JSON.stringify(state.names));
-  localStorage.setItem('nameless-or-model', state.model);
   updateNames();
   $('settingsDialog').close();
   showStatus();
-});
-document.querySelectorAll('[data-model]').forEach((button) => {
-  button.onclick = () => { $('orModel').value = button.dataset.model; };
 });
 document.querySelectorAll('[data-prompt]').forEach((button) => {
   button.onclick = () => { $('message').value = button.dataset.prompt; $('message').focus(); };
