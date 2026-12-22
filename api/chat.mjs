@@ -27,7 +27,7 @@ function normalizeMessages(messages) {
 }
 
 function safeProviderError(status) {
-  if (status === 401 || status === 403) return "OpenRouter rejected the API key. Check the key in Engine Settings or Vercel.";
+  if (status === 401 || status === 403) return "The AI provider rejected its API key. Check the relevant key in Engine Settings or Vercel.";
   if (status === 429) return "The AI provider is rate-limiting requests or the account quota is exhausted. Try again shortly.";
   if (status === 400) return "The AI provider rejected this request. Check the selected model and message.";
   if (status === 404) return "Gemini model not found or unavailable to this API project. Use GEMINI_MODEL=gemini-3.5-flash-lite in Vercel.";
