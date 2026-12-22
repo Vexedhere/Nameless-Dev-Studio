@@ -65,7 +65,7 @@ function providerError(status) {
   if (status === 401 || status === 403) return 'The AI provider rejected its API key. Check the relevant key in Engine Settings or Vercel.';
   if (status === 429) return 'The AI provider is rate-limiting requests or the account quota is exhausted. Try again shortly.';
   if (status === 400) return 'The AI provider rejected this request. Check the selected model, API key permissions, and message.';
-  if (status === 404) return 'Gemini model not found or unavailable to this API project. Use GEMINI_MODEL=gemini-3.5-flash-lite in Vercel.';
+  if (status === 404) return 'Google Gemini model not found or unavailable. Check GEMINI_MODEL / GEMINI_BACKEND_MODEL in Vercel.';
   if (status >= 500) return 'The AI provider is temporarily unavailable. Try again shortly.';
   return `AI provider request failed (${status}).`;
 }
@@ -139,11 +139,12 @@ async function handleChat(req, res) {
   }
 
   try {
-    const { agent, messages, names, apiKey: suppliedKey, model: requestedModel } = await readJson(req);
+    const { agent, messages, names } = await readJson(req);
     if (agent === 'status') {
       return send(res, 200, {
-        openrouter: Boolean(process.env.OPENROUTER_API_KEY),
+        backend: Boolean(process.env.GEMINI_API_KEY),
         gemini: Boolean(process.env.GEMINI_API_KEY),
+        provider: 'Google Gemini',
       });
     }
     if (agent !== 'gpt' && agent !== 'gemini') {
@@ -158,46 +159,23 @@ async function handleChat(req, res) {
     const transcript = clean.map((message) => `${message.speaker}: ${message.text}`).join('\n\n');
     const system = buildAgentPrompt(agent, agentName, teammateName);
 
-    let data;
-    if (agent === 'gpt') {
-      // Request-scoped key: never persisted or logged by the server.
-      const key = cleanText(suppliedKey, 500).trim() || process.env.OPENROUTER_API_KEY;
-      if (!key) return send(res, 503, { error: 'OpenRouter is not configured. Add OPENROUTER_API_KEY in Vercel or open Engine Settings and enter your key.' });
-      const model = cleanText(requestedModel, 120).trim() || process.env.OPENROUTER_MODEL || 'openai/gpt-4o';
-      data = await providerRequest(
-        'https://openrouter.ai/api/v1/chat/completions',
-        {
-          Authorization: `Bearer ${key}`,
-          'HTTP-Referer': 'https://nameless-dev-studio.vercel.app',
-          'X-Title': 'Nameless Dev Studio',
-        },
-        {
-          model,
-          messages: [
-            { role: 'system', content: system },
-            { role: 'user', content: transcript },
-          ],
-          temperature: 0.25,
-          max_tokens: 5_000,
-        },
-      );
-    } else {
-      const key = process.env.GEMINI_API_KEY;
-      if (!key) return send(res, 503, { error: 'Gemini is not configured. Add GEMINI_API_KEY in Vercel Environment Variables.' });
-      data = await providerRequest(
-        `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(process.env.GEMINI_MODEL || 'gemini-3.5-flash-lite')}:generateContent`,
-        { 'x-goog-api-key': key },
-        {
-          systemInstruction: { parts: [{ text: system }] },
-          contents: [{ role: 'user', parts: [{ text: transcript }] }],
-          generationConfig: { temperature: 0.25, maxOutputTokens: 5_000 },
-        },
-      );
-    }
+    const key = process.env.GEMINI_API_KEY;
+    if (!key) return send(res, 503, { error: 'Google Gemini is not configured. Add GEMINI_API_KEY in Vercel Environment Variables.' });
+    // Both teammates use Google Gemini with distinct role prompts and optional model settings.
+    const model = agent === 'gpt'
+      ? (process.env.GEMINI_BACKEND_MODEL || process.env.GEMINI_MODEL || 'gemini-3.5-flash-lite')
+      : (process.env.GEMINI_MODEL || 'gemini-3.5-flash-lite');
+    const data = await providerRequest(
+      `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`,
+      { 'x-goog-api-key': key },
+      {
+        systemInstruction: { parts: [{ text: system }] },
+        contents: [{ role: 'user', parts: [{ text: transcript }] }],
+        generationConfig: { temperature: 0.25, maxOutputTokens: 5_000 },
+      },
+    );
 
-    const reply = agent === 'gpt'
-      ? data?.choices?.[0]?.message?.content
-      : data?.candidates?.[0]?.content?.parts?.map((part) => part?.text || '').join('\n');
+    const reply = data?.candidates?.[0]?.content?.parts?.map((part) => part?.text || '').join('\n');
     if (typeof reply !== 'string' || !reply.trim()) {
       const blocked = data?.promptFeedback?.blockReason;
       return send(res, 502, {
@@ -226,8 +204,9 @@ const server = http.createServer(async (req, res) => {
     if (path === '/api/chat') return await handleChat(req, res);
     if (req.method === 'GET' && path === '/api/status') {
       return send(res, 200, {
-        openrouter: Boolean(process.env.OPENROUTER_API_KEY),
+        backend: Boolean(process.env.GEMINI_API_KEY),
         gemini: Boolean(process.env.GEMINI_API_KEY),
+        provider: 'Google Gemini',
       });
     }
 
