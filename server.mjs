@@ -226,7 +226,7 @@ const server = http.createServer(async (req, res) => {
     if (path === '/api/chat') return await handleChat(req, res);
     if (req.method === 'GET' && path === '/api/status') {
       return send(res, 200, {
-        openai: Boolean(process.env.OPENAI_API_KEY),
+        openrouter: Boolean(process.env.OPENROUTER_API_KEY),
         gemini: Boolean(process.env.GEMINI_API_KEY),
       });
     }
