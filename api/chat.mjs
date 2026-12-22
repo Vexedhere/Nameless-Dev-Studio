@@ -27,7 +27,7 @@ function normalizeMessages(messages) {
 }
 
 function safeProviderError(status) {
-  if (status === 401 || status === 403) return "The AI provider rejected the API key. Check the server environment variable.";
+  if (status === 401 || status === 403) return "OpenRouter rejected the API key. Check the key in Engine Settings or Vercel.";
   if (status === 429) return "The AI provider is rate-limiting requests or the account quota is exhausted. Try again shortly.";
   if (status === 400) return "The AI provider rejected this request. Check the selected model and message.";
   if (status === 404) return "Gemini model not found or unavailable to this API project. Use GEMINI_MODEL=gemini-3.5-flash-lite in Vercel.";
@@ -114,11 +114,11 @@ export default async function handler(req, res) {
   }
 
   try {
-    const { agent, messages, names } = req.body || {};
+    const { agent, messages, names, apiKey: suppliedKey, model: requestedModel } = req.body || {};
 
     if (agent === "status") {
       return json(res, 200, {
-        openai: Boolean(process.env.OPENAI_API_KEY),
+        openrouter: Boolean(process.env.OPENROUTER_API_KEY),
         gemini: Boolean(process.env.GEMINI_API_KEY),
       });
     }
@@ -137,14 +137,18 @@ export default async function handler(req, res) {
 
     let data;
     if (agent === "gpt") {
-      const apiKey = process.env.OPENAI_API_KEY;
-      if (!apiKey) return json(res, 503, { error: "OpenAI is not configured. Add OPENAI_API_KEY in Vercel Environment Variables." });
-
+      const apiKey = clampText(suppliedKey, 500).trim() || process.env.OPENROUTER_API_KEY;
+      if (!apiKey) return json(res, 503, { error: "OpenRouter is not configured. Add OPENROUTER_API_KEY in Vercel or enter a key in Engine Settings." });
+      const model = clampText(requestedModel, 120).trim() || process.env.OPENROUTER_MODEL || "openai/gpt-4o";
       data = await fetchProvider(
-        "https://api.openai.com/v1/chat/completions",
-        { Authorization: `Bearer ${apiKey}` },
+        "https://openrouter.ai/api/v1/chat/completions",
         {
-          model: process.env.OPENAI_MODEL || "gpt-4.1-mini",
+          Authorization: `Bearer ${apiKey}`,
+          "HTTP-Referer": "https://nameless-dev-studio.vercel.app",
+          "X-Title": "Nameless Dev Studio",
+        },
+        {
+          model,
           messages: [
             { role: "system", content: system },
             { role: "user", content: transcript },
