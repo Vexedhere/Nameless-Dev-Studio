@@ -8,6 +8,9 @@ const state = {
   frontend: '',
   handoff: [],
   view: 'chat',
+  ideFiles: {},
+  activeFile: '',
+  ideMessages: [],
 };
 try {
   state.names = { ...state.names, ...JSON.parse(localStorage.getItem('nameless-agent-names') || '{}') };
@@ -256,10 +259,12 @@ function showView(view) {
   state.view = view;
   $('workspace').classList.toggle('hidden', view !== 'chat');
   $('buildView').classList.toggle('hidden', view !== 'build');
-  $('crumb').textContent = view === 'chat' ? 'Team conversation' : 'Build pipeline';
-  $('pageTitle').textContent = view === 'chat' ? 'Build something remarkable.' : 'Engineering output';
-  $('pageSub').textContent = view === 'chat' ? 'Talk to your team. They will plan, debate, review each other, and move the build forward.' : 'Inspect the backend contract, frontend implementation, and peer review.';
+  $('ideView').classList.toggle('hidden', view !== 'ide');
+  $('crumb').textContent = view === 'chat' ? 'Team conversation' : view === 'build' ? 'Build pipeline' : 'Code workspace';
+  $('pageTitle').textContent = view === 'chat' ? 'Build something remarkable.' : view === 'build' ? 'Engineering output' : 'Code workspace';
+  $('pageSub').textContent = view === 'chat' ? 'Talk to your team. They will plan, debate, review each other, and move the build forward.' : view === 'build' ? 'Inspect your team output.' : 'Edit files, preview your app, and ship your project.';
   document.querySelectorAll('.nav-item').forEach((b) => b.classList.toggle('active', b.dataset.view === view));
+  if (view === 'ide') renderIdeTree();
 }
 document.querySelectorAll('.nav-item').forEach((button) => button.onclick = () => showView(button.dataset.view));
 $('backToChat').onclick = () => showView('chat');
@@ -279,3 +284,165 @@ updateNames();
 setAgentState('gpt', 'idle', 'IDLE');
 setAgentState('gemini', 'idle', 'IDLE');
 showStatus();
+
+
+/* Browser IDE: local project filesystem, editor, static preview, ZIP and GitHub source control. */
+const IDE_KEY = 'nameless-dev-studio-project-v1';
+const starter = {
+  'index.html': '<!doctype html>\n<html lang="en">\n<head>\n<meta charset="UTF-8">\n<meta name="viewport" content="width=device-width, initial-scale=1.0">\n<title>My project</title>\n<link rel="stylesheet" href="style.css">\n</head>\n<body>\n<main class="hero"><span>MADE IN NAMELESS DEV STUDIO</span><h1>Your next idea<br><em>starts here.</em></h1><p>Edit this file and see changes in Preview.</p><button onclick="document.querySelector(\'p\').textContent=\'It works. Keep building.\'">Try interaction ↗</button></main>\n</body>\n</html>',
+  'style.css': '*{box-sizing:border-box}body{margin:0;min-height:100vh;background:#09090d;color:#f5f2f3;font-family:Inter,system-ui,sans-serif;display:grid;place-items:center}.hero{width:min(720px,90vw);padding:70px 0}.hero span{font:11px monospace;letter-spacing:2px;color:#ff6578}.hero h1{font-size:clamp(48px,9vw,88px);letter-spacing:-5px;line-height:.98}.hero h1 em{font-style:normal;color:#ff536b}.hero p{color:#9994a0;line-height:1.7}.hero button{margin-top:24px;background:#ff4059;color:white;border:0;padding:13px 18px;border-radius:9px;font-weight:700;cursor:pointer}',
+  'README.md': '# My project\n\nCreated with Nameless Dev Studio.\n\nEdit index.html and style.css, then open Preview.'
+};
+try { state.ideFiles = JSON.parse(localStorage.getItem(IDE_KEY) || '{}'); } catch {}
+if (!Object.keys(state.ideFiles).length) state.ideFiles = { ...starter };
+function saveIde() {
+  try { localStorage.setItem(IDE_KEY, JSON.stringify(state.ideFiles)); $('projectMeta').textContent = Object.keys(state.ideFiles).length + ' files · saved in this browser'; $('ideOutput').textContent = 'Changes saved locally.'; }
+  catch { $('ideOutput').textContent = 'Browser storage is full. Export your project ZIP.'; }
+}
+function safeName(s) { return String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+function renderIdeTree() {
+  if (!$('fileTree')) return;
+  $('fileTree').innerHTML = '';
+  Object.keys(state.ideFiles).sort().forEach(path => {
+    const b = document.createElement('button');
+    b.className = 'file-entry' + (path === state.activeFile ? ' active' : '');
+    b.textContent = (path.endsWith('.css') ? '◉  ' : path.endsWith('.js') ? 'JS  ' : path.endsWith('.html') ? '◇  ' : '·  ') + path;
+    b.onclick = () => openIdeFile(path);
+    $('fileTree').append(b);
+  });
+}
+function openIdeFile(path) {
+  state.activeFile = path;
+  renderIdeTree();
+  $('editorTabs').textContent = path;
+  $('editorStage').classList.remove('hidden');
+  $('previewStage').classList.add('hidden');
+  $('editorStage').innerHTML = '<div class="editor-meta"><span>' + safeName(path) + '</span><span>UTF-8 · Ctrl/Cmd+S to save</span></div><textarea class="code-editor" id="codeEditor" spellcheck="false" aria-label="Code editor"></textarea>';
+  $('codeEditor').value = state.ideFiles[path];
+  $('codeEditor').addEventListener('input', () => { state.ideFiles[path] = $('codeEditor').value; saveIde(); });
+  $('codeEditor').addEventListener('keydown', e => {
+    if (e.key === 'Tab') { e.preventDefault(); const t=e.target; t.setRangeText('  ',t.selectionStart,t.selectionEnd,'end'); t.dispatchEvent(new Event('input')); }
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') { e.preventDefault(); saveIde(); }
+  });
+}
+function renderIdePreview() {
+  if (!state.ideFiles['index.html']) { $('previewStatus').textContent = 'Create index.html to preview'; return; }
+  $('livePreview').srcdoc = state.ideFiles['index.html'];
+  $('previewStatus').textContent = 'Rendered in isolated preview frame';
+}
+function showIdePreview() {
+  if (state.activeFile && $('codeEditor')) state.ideFiles[state.activeFile] = $('codeEditor').value;
+  saveIde();
+  $('editorStage').classList.add('hidden');
+  $('previewStage').classList.remove('hidden');
+  $('editorTabs').textContent = '◉ Preview';
+  renderIdePreview();
+}
+$('newProjectFile').onclick = () => {
+  const p = prompt('New file path (example: src/app.js)');
+  if (!p) return;
+  const path = p.trim().replace(/^\/+/, '');
+  if (!path || path.split('/').includes('..') || state.ideFiles[path] !== undefined) { $('ideOutput').textContent = 'Invalid path or file already exists.'; return; }
+  state.ideFiles[path] = ''; saveIde(); openIdeFile(path);
+};
+$('downloadProject').onclick = async () => {
+  if (!window.JSZip) { $('ideOutput').textContent = 'ZIP support is loading. Try again shortly.'; return; }
+  if (state.activeFile && $('codeEditor')) state.ideFiles[state.activeFile] = $('codeEditor').value;
+  const zip = new JSZip(); Object.entries(state.ideFiles).forEach(([p,c]) => zip.file(p,c));
+  const blob = await zip.generateAsync({type:'blob'}); const url = URL.createObjectURL(blob);
+  const link = document.createElement('a'); link.href=url; link.download='nameless-project.zip'; link.click(); URL.revokeObjectURL(url);
+  $('ideOutput').textContent = 'Project ZIP exported.';
+};
+$('uploadProject').onclick = () => $('zipInput').click();
+$('zipInput').onchange = async e => {
+  const file=e.target.files[0]; if(!file) return;
+  try {
+    if(!window.JSZip) throw Error('ZIP library is still loading.');
+    const zip=await JSZip.loadAsync(file), next={};
+    for(const [path,item] of Object.entries(zip.files)) {
+      if(!item.dir && !path.startsWith('__MACOSX/') && !path.split('/').includes('..')) {
+        if(Object.keys(next).length>=500) throw Error('ZIP exceeds the 500-file import limit.');
+        next[path]=await item.async('string');
+      }
+    }
+    if(!Object.keys(next).length) throw Error('No project files found in this ZIP.');
+    state.ideFiles=next; state.activeFile=''; saveIde(); renderIdeTree();
+    $('editorStage').innerHTML='<div class="ide-empty"><h2>Project imported</h2><p>'+Object.keys(next).length+' files are ready.</p><button class="ide-btn primary" id="openFirstFile">Open project file</button></div>';
+    $('openFirstFile').onclick=()=>openIdeFile(next['index.html']?'index.html':Object.keys(next)[0]);
+    $('ideOutput').textContent='Imported '+Object.keys(next).length+' files from '+file.name+'.';
+  } catch(err) { $('ideOutput').textContent='ZIP import failed: '+err.message; }
+  e.target.value='';
+};
+$('refreshPreview').onclick=renderIdePreview;
+document.querySelectorAll('[data-bottom]').forEach(b=>b.onclick=()=>{
+  document.querySelectorAll('[data-bottom]').forEach(x=>x.classList.toggle('active',x===b));
+  $('ideOutput').textContent=b.dataset.bottom==='terminal'
+    ? 'Terminal execution is not enabled on this deployment. A secure isolated runtime must be connected before arbitrary commands can run.'
+    : b.dataset.bottom==='problems' ? 'No diagnostics yet. Use Preview to inspect the static frontend.'
+    : 'Project import, export, generation and source-control logs appear here.';
+});
+$('startBuild').onclick=()=>{$('idePrompt').value='Build a polished responsive web application. Include all files needed for a working frontend.';$('idePrompt').focus();};
+document.querySelectorAll('[data-ide-prompt]').forEach(b=>b.onclick=()=>{$('idePrompt').value=b.dataset.idePrompt;$('idePrompt').focus();});
+function ideBubble(name,text,kind='agent') {
+  const el=document.createElement('article'); el.className='ide-bubble '+kind;
+  const title=document.createElement('b'); title.textContent=name;
+  const body=document.createElement('p'); body.textContent=text;
+  el.append(title,body); $('ideChat').append(el); $('ideChat').scrollTop=$('ideChat').scrollHeight; return el;
+}
+$('ideComposer').addEventListener('submit',async e=>{
+  e.preventDefault(); const prompt=$('idePrompt').value.trim(); if(!prompt || $('ideSend').disabled) return;
+  $('idePrompt').value=''; $('ideSend').disabled=true; ideBubble('You',prompt,'user');
+  try {
+    const isBuild=/\b(build|create|generate|scaffold|make|website|application|app)\b/i.test(prompt);
+    if(isBuild) {
+      const pending=ideBubble('Studio agents','Generating project files with the backend and frontend agents…');
+      const response=await fetch('/api/build',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({prompt:prompt+'\nCreate a complete browser-previewable web project. Include index.html, style.css and app.js. Use relative paths and no markdown fences.'})});
+      const data=await response.json(); if(!response.ok) throw Error(data.error||'Project generation failed.');
+      const files={}; (data.files||[]).forEach(f=>{if(f.path && !f.path.startsWith('/') && !f.path.split('/').includes('..')) files[f.path]=f.content;});
+      if(!files['index.html']) throw Error('Generated project did not include index.html.');
+      state.ideFiles={...state.ideFiles,...files}; saveIde(); renderIdeTree(); pending.remove();
+      ideBubble('Build complete',(data.summary||'Project generated.')+' · '+Object.keys(files).length+' files added. Open Explorer to edit, then Preview.');
+      openIdeFile('index.html'); showIdePreview();
+    } else {
+      const context=Object.entries(state.ideFiles).slice(0,12).map(([p,c])=>'FILE '+p+'\n'+c.slice(0,3000)).join('\n\n');
+      const transcript=[...state.ideMessages,{speaker:'You',text:prompt+'\n\nCurrent project files:\n'+context}];
+      const first=await api({agent:'gpt',messages:transcript}); state.ideMessages.push({speaker:state.names.gpt,text:first.reply}); ideBubble(state.names.gpt,first.reply);
+      const second=await api({agent:'gemini',messages:[...transcript,{speaker:state.names.gpt,text:first.reply}]}); state.ideMessages.push({speaker:state.names.gemini,text:second.reply}); ideBubble(state.names.gemini,second.reply);
+    }
+  } catch(err) { ideBubble('Studio error',err.message,'error'); $('ideOutput').textContent=err.message; }
+  finally { $('ideSend').disabled=false; $('idePrompt').focus(); }
+});
+$('idePrompt').addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();$('ideComposer').requestSubmit();}});
+$('githubPush').onclick=()=>{ $('githubDialog').showModal(); };
+$('cancelGithub').onclick=()=> $('githubDialog').close();
+$('githubForm').addEventListener('submit',async e=>{
+  e.preventDefault();
+  const repo=$('githubRepo').value.trim(), token=$('githubToken').value.trim(), branch=$('githubBranch').value.trim(), message=$('githubMessage').value.trim();
+  const headers={Authorization:'Bearer '+token,Accept:'application/vnd.github+json','X-GitHub-Api-Version':'2022-11-28','Content-Type':'application/json'};
+  const log=s=>$('ideOutput').textContent=s;
+  try {
+    if(!/^[\w.-]+\/[\w.-]+$/.test(repo)) throw Error('Repository must be owner/name.');
+    if(state.activeFile&&$('codeEditor')) state.ideFiles[state.activeFile]=$('codeEditor').value;
+    log('Connecting to GitHub…');
+    const base='https://api.github.com/repos/'+repo;
+    const ref=await fetch(base+'/git/ref/heads/'+encodeURIComponent(branch),{headers});
+    if(!ref.ok) throw Error('Cannot read branch. Check repo, branch and token access.');
+    const refData=await ref.json(), parent=refData.object.sha;
+    const oldCommit=await fetch(base+'/git/commits/'+parent,{headers});
+    if(!oldCommit.ok) throw Error('Cannot read the current commit.');
+    const oldData=await oldCommit.json();
+    const entries=Object.entries(state.ideFiles).map(([path,content])=>({path,mode:'100644',type:'blob',content}));
+    const treeRes=await fetch(base+'/git/trees',{method:'POST',headers,body:JSON.stringify({base_tree:oldData.tree.sha,tree:entries})});
+    if(!treeRes.ok) throw Error('GitHub could not create the file tree. Check Contents write permission.');
+    const tree=await treeRes.json();
+    const commitRes=await fetch(base+'/git/commits',{method:'POST',headers,body:JSON.stringify({message,tree:tree.sha,parents:[parent]})});
+    if(!commitRes.ok) throw Error('GitHub could not create the commit.');
+    const commit=await commitRes.json();
+    const push=await fetch(base+'/git/refs/heads/'+encodeURIComponent(branch),{method:'PATCH',headers,body:JSON.stringify({sha:commit.sha,force:false})});
+    if(!push.ok) throw Error('Commit was created, but branch update failed. Refresh GitHub before retrying.');
+    $('githubDialog').close(); log('Pushed '+Object.keys(state.ideFiles).length+' files to '+repo+' · '+commit.sha.slice(0,7));
+    ideBubble('GitHub','Successfully pushed '+Object.keys(state.ideFiles).length+' files to '+repo+' ('+branch+').');
+  } catch(err) { log('GitHub push failed: '+err.message); }
+  finally { $('githubToken').value=''; }
+});
+renderIdeTree(); saveIde();
